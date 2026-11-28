@@ -23,7 +23,7 @@ Claude loads these when it works on patterns, templates or template parts. Full 
 
 ## What the check catches
 
-After Claude writes or edits a `.php` file directly inside a `patterns/` folder, the plugin checks it:
+After Claude writes or edits a `.php` file inside a `patterns/` folder, including subfolders like `patterns/sections/` (WordPress 6.4+ registers those too), the plugin checks it:
 
 - **bare-comment** (error) — an HTML comment between blocks. A comment inside a block's own markup is a warning.
 - **delimiter-spacing** (error) — a delimiter written without spaces, like `<!--wp:paragraph-->`. Gutenberg reads it as a plain comment.
