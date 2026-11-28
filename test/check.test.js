@@ -153,3 +153,42 @@ test('image dimensions outside wp:image are left alone', () => {
 	].join('\n');
 	assert.deepStrictEqual(checkPattern(src).errors, []);
 });
+
+test('a className missing from the first element is a warning on the opener line', () => {
+	const { errors, warnings } = checkPattern(fixture('bad-class-mismatch.php'));
+	assert.deepStrictEqual(errors, []);
+	assert.deepStrictEqual(rules(warnings), ['class-mismatch']);
+	assert.strictEqual(warnings[0].line, 7);
+	assert.match(warnings[0].message, /wp:group/);
+	assert.match(warnings[0].message, /"hero"/);
+});
+
+test('several classes match in any order, and only the missing ones are named', () => {
+	const ok = '<!-- wp:group {"className":"b a"} -->\n<div class="a wp-block-group b"></div>\n<!-- /wp:group -->\n';
+	assert.deepStrictEqual(checkPattern(ok), { errors: [], warnings: [] });
+
+	const partial = '<!-- wp:group {"className":"a b c"} -->\n<div class=\'wp-block-group b\'></div>\n<!-- /wp:group -->\n';
+	const { warnings } = checkPattern(partial);
+	assert.deepStrictEqual(rules(warnings), ['class-mismatch']);
+	assert.match(warnings[0].message, /"a", "c"/);
+	assert.doesNotMatch(warnings[0].message, /"b"/);
+});
+
+test('an element with no class attribute is a mismatch', () => {
+	const src = '<!-- wp:paragraph {"className":"lede"} -->\n<p>x</p>\n<!-- /wp:paragraph -->\n';
+	assert.deepStrictEqual(rules(checkPattern(src).warnings), ['class-mismatch']);
+});
+
+test('the class check is skipped when it cannot be judged', () => {
+	const cases = {
+		'PHP in the tag': '<!-- wp:group {"className":"hero"} -->\n<div class="<?php echo esc_attr( $c ); ?>"></div>\n<!-- /wp:group -->\n',
+		'attrs not JSON': '<!-- wp:group {className:"hero"} -->\n<div class="wp-block-group"></div>\n<!-- /wp:group -->\n',
+		'wp:html': '<!-- wp:html {"className":"hero"} -->\n<div></div>\n<!-- /wp:html -->\n',
+		'self-closing': '<!-- wp:spacer {"className":"gap"} /-->\n',
+		'no wrapper element': '<!-- wp:post-template {"className":"grid"} -->\n<!-- wp:post-title /-->\n<!-- /wp:post-template -->\n',
+		'no className': '<!-- wp:group {"layout":{"type":"constrained"}} -->\n<div class="wp-block-group"></div>\n<!-- /wp:group -->\n',
+	};
+	for (const [label, src] of Object.entries(cases)) {
+		assert.deepStrictEqual(checkPattern(src), { errors: [], warnings: [] }, label);
+	}
+});
