@@ -13,6 +13,8 @@ for (const name of [
 	'good-php-echo.php',
 	'good-small-html.php',
 	'good-no-close-tag.php',
+	'good-image.php',
+	'good-image-block-size.php',
 ]) {
 	test(`${name} has no findings`, () => {
 		const result = checkPattern(fixture(name));
@@ -125,4 +127,29 @@ test('uppercase and short PHP open tags are blanked', () => {
 		const src = `${tag} echo '<!-- note -->'; ?>\n<!-- wp:paragraph --><p>x</p><!-- /wp:paragraph -->\n`;
 		assert.deepStrictEqual(checkPattern(src), { errors: [], warnings: [] }, tag);
 	}
+});
+
+test('width and height on the image tag inside wp:image are an error on its line', () => {
+	const { errors, warnings } = checkPattern(fixture('bad-image-dimensions.php'));
+	assert.deepStrictEqual(rules(errors), ['image-dimensions']);
+	assert.strictEqual(errors[0].line, 8);
+	assert.match(errors[0].message, /aspect-ratio/);
+	assert.deepStrictEqual(warnings, []);
+});
+
+test('one image dimension attribute is enough, in any case', () => {
+	const src = '<!-- wp:image -->\n<figure class="wp-block-image"><img src="a.png" alt="" HEIGHT="600"></figure>\n<!-- /wp:image -->\n';
+	assert.deepStrictEqual(rules(checkPattern(src).errors), ['image-dimensions']);
+});
+
+test('image dimensions outside wp:image are left alone', () => {
+	const src = [
+		'<!-- wp:html -->',
+		'<img src="a.png" alt="" width="800" height="600">',
+		'<!-- /wp:html -->',
+		'<!-- wp:acme/card -->',
+		'<div><img src="b.png" alt="" width="80" height="80"></div>',
+		'<!-- /wp:acme/card -->',
+	].join('\n');
+	assert.deepStrictEqual(checkPattern(src).errors, []);
 });
