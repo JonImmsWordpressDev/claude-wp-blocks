@@ -29,6 +29,7 @@ After Claude writes or edits a `.php` file directly inside a `patterns/` folder,
 - **delimiter-spacing** (error) — a delimiter written without spaces, like `<!--wp:paragraph-->`. Gutenberg reads it as a plain comment.
 - **unbalanced** (error) — a block that isn't closed, or a closer for the wrong block.
 - **image-dimensions** (error): `width` or `height` on the image tag inside `wp:image`. The block keeps its size in its own attributes, so the editor marks it invalid.
+- **class-mismatch** (warning): the delimiter's `className` has a class that the block's first element doesn't. The editor reads classes from the markup, so the class is lost on the first save. Skipped when PHP prints that element's tag.
 - **mostly-html** (warning) — most of the pattern is `wp:html`.
 
 Errors go straight back to Claude, which fixes the file in the same turn. Warnings are passed along without blocking. Every other file is skipped, and if anything goes wrong the check stays quiet rather than getting in the way.
