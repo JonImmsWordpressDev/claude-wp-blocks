@@ -25,10 +25,13 @@ const write = (file_path) => JSON.stringify({ tool_name: 'Write', tool_input: { 
 
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
-test('isPatternFile matches only php files directly inside patterns/', () => {
+test('isPatternFile matches php files inside patterns/, at any depth', () => {
 	assert.strictEqual(isPatternFile('/a/theme/patterns/hero.php'), true);
 	assert.strictEqual(isPatternFile('C:\\a\\theme\\patterns\\hero.php'), true);
-	assert.strictEqual(isPatternFile('/a/theme/patterns/archive/hero.php'), false);
+	assert.strictEqual(isPatternFile('/a/theme/patterns/archive/hero.php'), true);
+	assert.strictEqual(isPatternFile('/a/theme/patterns/sections/home/hero.php'), true);
+	assert.strictEqual(isPatternFile('C:\\a\\theme\\patterns\\archive\\hero.php'), true);
+	assert.strictEqual(isPatternFile('/a/theme/patterns/archive/hero.html'), false);
 	assert.strictEqual(isPatternFile('/a/theme/template-parts/patterns.php'), false);
 	assert.strictEqual(isPatternFile('/a/theme/patterns/hero.html'), false);
 	assert.strictEqual(isPatternFile('/a/functions.php'), false);
@@ -37,7 +40,7 @@ test('isPatternFile matches only php files directly inside patterns/', () => {
 test('isPatternFile ignores case in the folder name and extension', () => {
 	assert.strictEqual(isPatternFile('/a/theme/patterns/hero.PHP'), true);
 	assert.strictEqual(isPatternFile('C:\\a\\theme\\Patterns\\hero.php'), true);
-	assert.strictEqual(isPatternFile('/a/theme/Patterns/archive/hero.php'), false);
+	assert.strictEqual(isPatternFile('/a/theme/Patterns/archive/hero.php'), true);
 });
 
 test('a bare comment after Write blocks with exit 2 and names the line', () => {
@@ -46,6 +49,15 @@ test('a bare comment after Write blocks with exit 2 and names the line', () => {
 	assert.match(result.stderr, /bare-comment/);
 	assert.match(result.stderr, /:8/);
 	assert.doesNotMatch(result.stderr, new RegExp(os.tmpdir().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+});
+
+test('a pattern in a subfolder of patterns/ is checked too', () => {
+	const dest = path.join(patterns, 'sections', 'bad-bare-comment.php');
+	fs.mkdirSync(path.dirname(dest), { recursive: true });
+	fs.copyFileSync(path.join(__dirname, 'fixtures', 'bad-bare-comment.php'), dest);
+	const result = run(write(dest));
+	assert.strictEqual(result.status, 2);
+	assert.match(result.stderr, /bare-comment/);
 });
 
 test('an Edit payload is checked from the file on disk', () => {

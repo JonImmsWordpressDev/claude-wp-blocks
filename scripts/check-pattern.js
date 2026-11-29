@@ -8,10 +8,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { checkPattern } = require('../lib/check');
 
-// WordPress only loads patterns/*.php, so nested folders don't count.
+// Since WordPress 6.4 a theme's patterns/ folder is scanned recursively,
+// so patterns/sections/hero.php registers like patterns/hero.php.
 function isPatternFile(filePath) {
 	const parts = String(filePath).split(/[\\/]/);
-	return parts.length >= 2 && parts[parts.length - 1].toLowerCase().endsWith('.php') && parts[parts.length - 2].toLowerCase() === 'patterns';
+	const name = parts.pop();
+	return name.toLowerCase().endsWith('.php') && parts.some((part) => part.toLowerCase() === 'patterns');
 }
 
 // Keep home-directory paths out of what Claude echoes back.
