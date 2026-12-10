@@ -37,10 +37,10 @@ Errors go straight back to Claude, which fixes the file in the same turn. Warnin
 ## Refreshing a page from its pattern
 
 ```
-/wp-blocks:refresh-page hero 42
+/wp-blocks:refresh-page about-page 42
 ```
 
-This rebuilds post 42 from `patterns/hero.php` in the active theme. For a pattern in a subfolder, give its path, like `/wp-blocks:refresh-page sections/hero 42`; plain `hero` also works when only one subfolder has a `hero.php`. Claude shows you the post's title, type and status first, and changes nothing until you confirm the ID. WordPress saves a revision, so you can undo it from the post's Revisions screen.
+This replaces the whole content of post 42 with `patterns/about-page.php` from the active theme, so use it with full-page patterns. A one-section pattern like a hero would leave the page with only that section. For a pattern in a subfolder, give its path, like `/wp-blocks:refresh-page pages/about 42`; plain `about` also works when only one subfolder has an `about.php`. Claude shows you the post's title, type and status first, with how many blocks the post and the pattern have, and warns you when the post has more blocks than the pattern. Nothing changes until you confirm. WordPress saves a revision, so you can undo it from the post's Revisions screen.
 
 Run Claude from the site's root folder, or tell it the WordPress path. On Local, start Claude from the site shell.
 
