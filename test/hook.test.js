@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { isPatternFile } = require('../scripts/check-pattern');
+const { isPatternFile, templateThemeRoots, fileKind } = require('../scripts/check-pattern');
 
 const script = path.join(__dirname, '..', 'scripts', 'check-pattern.js');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wpb-'));
@@ -97,6 +97,53 @@ test('stdin that is not JSON: exit 0, no output', () => {
 
 test('a pattern path that does not exist: exit 0, no output', () => {
 	const result = run(write(path.join(patterns, 'missing.php')));
+	assert.strictEqual(result.status, 0);
+	assert.strictEqual(result.stdout + result.stderr, '');
+});
+
+test('templateThemeRoots: the parent of each templates/ or parts/ folder above an .html file', () => {
+	assert.deepStrictEqual(templateThemeRoots('/a/theme/templates/home.html'), ['/a/theme']);
+	assert.deepStrictEqual(templateThemeRoots('/a/theme/parts/header.html'), ['/a/theme']);
+	assert.deepStrictEqual(templateThemeRoots('/a/theme/templates/shop/single.HTML'), ['/a/theme']);
+	assert.deepStrictEqual(templateThemeRoots('C:\\a\\theme\\Parts\\header.html'), ['C:/a/theme']);
+	assert.deepStrictEqual(templateThemeRoots('templates/home.html'), ['.']);
+	assert.deepStrictEqual(templateThemeRoots('/a/theme/templates/home.php'), []);
+	assert.deepStrictEqual(templateThemeRoots('/a/theme/home.html'), []);
+});
+
+test('fileKind: patterns always, templates only inside a theme', () => {
+	const theme = (dir) => dir === '/a/theme';
+	assert.strictEqual(fileKind('/a/theme/patterns/hero.php', theme), 'pattern');
+	assert.strictEqual(fileKind('/a/theme/templates/home.html', theme), 'template');
+	assert.strictEqual(fileKind('/a/theme/parts/footer.html', theme), 'template');
+	assert.strictEqual(fileKind('/a/app/templates/email.html', theme), null);
+	assert.strictEqual(fileKind('/a/theme/patterns/hero.html', theme), null);
+	assert.strictEqual(fileKind('/a/functions.php', theme), null);
+});
+
+function themeFile(root, rel, marker) {
+	const dest = path.join(tmp, root, rel);
+	fs.mkdirSync(path.dirname(dest), { recursive: true });
+	fs.copyFileSync(path.join(__dirname, 'fixtures', 'bad-bare-comment-template.html'), dest);
+	if (marker) fs.writeFileSync(path.join(tmp, root, marker[0]), marker[1]);
+	return dest;
+}
+
+test('a block template in a theme with theme.json is checked, with the template message', () => {
+	const result = run(write(themeFile('block-theme', 'templates/home.html', ['theme.json', '{}'])));
+	assert.strictEqual(result.status, 2);
+	assert.match(result.stderr, /home\.html:2 {2}\[bare-comment\] .*Remove it/);
+	assert.doesNotMatch(result.stderr, /<\?php/);
+});
+
+test('a template part in a theme with only a style.css header is checked', () => {
+	const result = run(write(themeFile('classic-header', 'parts/header.html', ['style.css', '/*\nTheme Name: Acme\n*/\n'])));
+	assert.strictEqual(result.status, 2);
+	assert.match(result.stderr, /bare-comment/);
+});
+
+test('an .html file in a templates/ folder outside a theme: exit 0, no output', () => {
+	const result = run(write(themeFile('web-app', 'templates/email.html', ['style.css', 'body { margin: 0; }'])));
 	assert.strictEqual(result.status, 0);
 	assert.strictEqual(result.stdout + result.stderr, '');
 });

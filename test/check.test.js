@@ -192,3 +192,19 @@ test('the class check is skipped when it cannot be judged', () => {
 		assert.deepStrictEqual(checkPattern(src), { errors: [], warnings: [] }, label);
 	}
 });
+
+test('a template (kind: template) gets the remove-it bare-comment message, not the PHP one', () => {
+	const { errors } = checkPattern(fixture('bad-bare-comment-template.html'), { kind: 'template' });
+	assert.deepStrictEqual(rules(errors), ['bare-comment', 'delimiter-spacing']);
+	assert.strictEqual(errors[0].line, 2);
+	assert.match(errors[0].message, /Remove it/);
+	assert.doesNotMatch(errors[0].message, /<\?php/);
+});
+
+test('a comment inside a block in a template suggests removing it, not PHP', () => {
+	const source = '<!-- wp:group --><div class="wp-block-group"><!-- note --></div><!-- /wp:group -->';
+	const { warnings } = checkPattern(source, { kind: 'template' });
+	assert.deepStrictEqual(rules(warnings), ['bare-comment']);
+	assert.doesNotMatch(warnings[0].message, /<\?php/);
+	assert.match(checkPattern(source).warnings[0].message, /<\?php/);
+});
