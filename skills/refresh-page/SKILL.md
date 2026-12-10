@@ -11,7 +11,7 @@ Arguments: `$ARGUMENTS`
 
 Follow these steps in order. Target the post by ID only, NEVER by title.
 
-1. Read the pattern slug and post ID from the arguments. The slug is the file name in the theme's `patterns/` folder without `.php`. If either is missing, ask for it and stop.
+1. Read the pattern slug and post ID from the arguments. The slug is the file's path under the theme's `patterns/` folder without `.php`, like `hero` or `sections/hero` for a pattern in a subfolder. A bare name like `hero` also finds the file in a subfolder when only one matches. If either is missing, ask for it and stop.
 
 2. Check WP-CLI works for this site: run `wp --info`, then `wp core is-installed`.
    If `wp` isn't found, or this folder isn't inside a WordPress install, tell the user how to fix it and stop:
@@ -26,7 +26,7 @@ Follow these steps in order. Target the post by ID only, NEVER by title.
    wp eval-file "${CLAUDE_PLUGIN_ROOT}/scripts/refresh-page.php" <slug> <post-id>
    ```
 
-   This changes nothing. Show its output (post ID, title, type and status) and ask the user to confirm that post ID. If the script reports an error, show it and stop.
+   This changes nothing. Show its output (post ID, title, type, status and the pattern file it resolved) and ask the user to confirm that post ID and file. If it says several patterns share the name, ask which full slug they mean and stop. If the script reports an error, show it and stop.
 
 4. Only after the user confirms, run it again with `confirm`:
 

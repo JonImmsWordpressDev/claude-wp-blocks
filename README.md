@@ -40,7 +40,7 @@ Errors go straight back to Claude, which fixes the file in the same turn. Warnin
 /wp-blocks:refresh-page hero 42
 ```
 
-This rebuilds post 42 from `patterns/hero.php` in the active theme. Claude shows you the post's title, type and status first, and changes nothing until you confirm the ID. WordPress saves a revision, so you can undo it from the post's Revisions screen.
+This rebuilds post 42 from `patterns/hero.php` in the active theme. For a pattern in a subfolder, give its path, like `/wp-blocks:refresh-page sections/hero 42`; plain `hero` also works when only one subfolder has a `hero.php`. Claude shows you the post's title, type and status first, and changes nothing until you confirm the ID. WordPress saves a revision, so you can undo it from the post's Revisions screen.
 
 Run Claude from the site's root folder, or tell it the WordPress path. On Local, start Claude from the site shell.
 

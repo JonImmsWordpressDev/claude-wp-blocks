@@ -6,6 +6,8 @@
  * file never updates pages that already use it. This re-copies it.
  *
  * Usage: wp eval-file refresh-page.php <pattern-slug> <post-id> [confirm]
+ * The slug is the file's path under patterns/ without .php, like "hero" or
+ * "sections/hero". A bare slug also finds a single match in a subfolder.
  * Without "confirm" it only shows which post would change.
  */
 
@@ -17,8 +19,9 @@ $wpb_slug    = isset( $args[0] ) ? (string) $args[0] : '';
 $wpb_id      = isset( $args[1] ) ? (string) $args[1] : '';
 $wpb_confirm = isset( $args[2] ) && 'confirm' === $args[2];
 
-if ( ! preg_match( '/^[a-z0-9_-]+$/', $wpb_slug ) ) {
-	WP_CLI::error( 'Pattern slug must be lowercase letters, numbers, hyphens and underscores, like "hero".' );
+// Slashes allow subfolders, but no dots or backslashes, so the path cannot leave patterns/.
+if ( ! preg_match( '/^[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/', $wpb_slug ) ) {
+	WP_CLI::error( 'Pattern slug must be lowercase letters, numbers, hyphens and underscores, like "hero", with "/" for a subfolder, like "sections/hero".' );
 }
 
 if ( ! preg_match( '/^[1-9][0-9]*$/', $wpb_id ) ) {
@@ -27,6 +30,32 @@ if ( ! preg_match( '/^[1-9][0-9]*$/', $wpb_id ) ) {
 $wpb_id = (int) $wpb_id;
 
 $wpb_file = get_theme_file_path( "/patterns/{$wpb_slug}.php" );
+if ( ! is_file( $wpb_file ) && false === strpos( $wpb_slug, '/' ) ) {
+	// WordPress 6.4+ registers patterns from subfolders too, so look there for a bare slug.
+	$wpb_matches = array();
+	foreach ( array_unique( array( get_stylesheet_directory(), get_template_directory() ) ) as $wpb_theme_dir ) {
+		$wpb_dir = $wpb_theme_dir . '/patterns';
+		if ( ! is_dir( $wpb_dir ) ) {
+			continue;
+		}
+		$wpb_files = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $wpb_dir, FilesystemIterator::SKIP_DOTS ) );
+		foreach ( $wpb_files as $wpb_found ) {
+			if ( $wpb_found->isFile() && "{$wpb_slug}.php" === $wpb_found->getFilename() ) {
+				$wpb_relative = str_replace( '\\', '/', substr( $wpb_found->getPathname(), strlen( $wpb_dir ) + 1, -4 ) );
+				$wpb_matches[ $wpb_relative ] = true;
+			}
+		}
+	}
+	$wpb_matches = array_keys( $wpb_matches );
+	sort( $wpb_matches );
+	if ( count( $wpb_matches ) > 1 ) {
+		WP_CLI::error( "Several patterns are named {$wpb_slug}.php. Use the full slug, one of: " . implode( ', ', $wpb_matches ) );
+	}
+	if ( 1 === count( $wpb_matches ) ) {
+		$wpb_slug = $wpb_matches[0];
+		$wpb_file = get_theme_file_path( "/patterns/{$wpb_slug}.php" );
+	}
+}
 if ( ! is_file( $wpb_file ) ) {
 	WP_CLI::error( "No patterns/{$wpb_slug}.php in the active theme." );
 }
