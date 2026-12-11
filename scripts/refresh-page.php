@@ -65,15 +65,39 @@ if ( ! $wpb_post ) {
 	WP_CLI::error( "No post with ID {$wpb_id}." );
 }
 
-if ( ! $wpb_confirm ) {
-	WP_CLI::log( sprintf( 'Post %d: "%s" (%s, %s)', $wpb_post->ID, $wpb_post->post_title, $wpb_post->post_type, $wpb_post->post_status ) );
-	WP_CLI::log( "Pattern file: patterns/{$wpb_slug}.php" );
-	return;
-}
-
 ob_start();
 include $wpb_file;
 $wpb_content = ob_get_clean();
+
+if ( ! $wpb_confirm ) {
+	// Top-level blocks, not counting the whitespace parse_blocks() returns between them.
+	$wpb_count_blocks = static function ( $content ) {
+		$count = 0;
+		foreach ( parse_blocks( $content ) as $block ) {
+			if ( null === $block['blockName'] && '' === trim( $block['innerHTML'] ) ) {
+				continue;
+			}
+			++$count;
+		}
+		return $count;
+	};
+	$wpb_describe = static function ( $blocks, $content ) {
+		return sprintf( '%d %s, %d characters', $blocks, 1 === $blocks ? 'block' : 'blocks', mb_strlen( $content ) );
+	};
+	$wpb_old_blocks = $wpb_count_blocks( $wpb_post->post_content );
+	$wpb_new_blocks = $wpb_count_blocks( $wpb_content );
+
+	WP_CLI::log( sprintf( 'Post %d: "%s" (%s, %s)', $wpb_post->ID, $wpb_post->post_title, $wpb_post->post_type, $wpb_post->post_status ) );
+	WP_CLI::log( "Pattern file: patterns/{$wpb_slug}.php" );
+	WP_CLI::log( 'Current content: ' . $wpb_describe( $wpb_old_blocks, $wpb_post->post_content ) . '.' );
+	WP_CLI::log( 'Pattern: ' . $wpb_describe( $wpb_new_blocks, $wpb_content ) . '.' );
+	WP_CLI::log( 'Everything in the post is replaced by the pattern.' );
+	if ( $wpb_old_blocks > $wpb_new_blocks ) {
+		$wpb_extra = $wpb_old_blocks - $wpb_new_blocks;
+		WP_CLI::warning( sprintf( 'The post has %d more top-level %s than the pattern. Everything else on the page will be removed, so only continue if this pattern is the whole page, not one section of it.', $wpb_extra, 1 === $wpb_extra ? 'block' : 'blocks' ) );
+	}
+	return;
+}
 
 // WP-CLI runs as no user, so kses would strip SVG, iframes and other wp:html content.
 // Whoever runs this already has shell access to the site.

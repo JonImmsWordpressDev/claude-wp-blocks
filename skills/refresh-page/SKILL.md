@@ -26,7 +26,7 @@ Follow these steps in order. Target the post by ID only, NEVER by title.
    wp eval-file "${CLAUDE_PLUGIN_ROOT}/scripts/refresh-page.php" <slug> <post-id>
    ```
 
-   This changes nothing. Show its output (post ID, title, type, status and the pattern file it resolved) and ask the user to confirm that post ID and file. If it says several patterns share the name, ask which full slug they mean and stop. If the script reports an error, show it and stop.
+   This changes nothing. Show its output (post ID, title, type, status, the pattern file it resolved, and the block and character counts of the current content and of the pattern) and ask the user to confirm that post ID and file. The command replaces the whole post, not one section of it. If the output has a warning that the post has more top-level blocks than the pattern, show it and ask the user to confirm they mean to replace the whole page, and that everything else on it will be removed, before going on. If it says several patterns share the name, ask which full slug they mean and stop. If the script reports an error, show it and stop.
 
 4. Only after the user confirms, run it again with `confirm`:
 
