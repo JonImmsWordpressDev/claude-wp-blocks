@@ -15,6 +15,7 @@ for (const name of [
 	'good-no-close-tag.php',
 	'good-image.php',
 	'good-image-block-size.php',
+	'good-image-classes.php',
 ]) {
 	test(`${name} has no findings`, () => {
 		const result = checkPattern(fixture(name));
@@ -152,6 +153,47 @@ test('image dimensions outside wp:image are left alone', () => {
 		'<!-- /wp:acme/card -->',
 	].join('\n');
 	assert.deepStrictEqual(checkPattern(src).errors, []);
+});
+
+test('wp:image classes its attributes produce are an error when missing', () => {
+	const { errors, warnings } = checkPattern(fixture('bad-image-classes.php'));
+	assert.deepStrictEqual(rules(errors), ['image-classes', 'image-classes']);
+	assert.ok(errors.every((e) => e.line === 8));
+	assert.match(errors[0].message, /figure/);
+	assert.match(errors[0].message, /"size-large"/);
+	assert.match(errors[1].message, /img/);
+	assert.match(errors[1].message, /"wp-image-123"/);
+	assert.deepStrictEqual(warnings, []);
+});
+
+test('wp:image align and resize classes are expected on the figure', () => {
+	const src = '<!-- wp:image {"align":"center","height":"300px"} -->\n<figure class="wp-block-image"><img src="a.png" alt="" style="height:300px"/></figure>\n<!-- /wp:image -->\n';
+	const { errors } = checkPattern(src);
+	assert.deepStrictEqual(rules(errors), ['image-classes']);
+	assert.match(errors[0].message, /"aligncenter", "is-resized"/);
+});
+
+test('wp:image without sizeSlug, align, size or id needs no extra classes', () => {
+	const src = '<!-- wp:image {"linkDestination":"none"} -->\n<figure class="wp-block-image"><img src="a.png" alt=""/></figure>\n<!-- /wp:image -->\n<!-- wp:image -->\n<figure class="wp-block-image"><img src="b.png" alt=""/></figure>\n<!-- /wp:image -->\n';
+	assert.deepStrictEqual(checkPattern(src), { errors: [], warnings: [] });
+});
+
+test('wp:image classes are found inside a link and in single quotes', () => {
+	const src = '<!-- wp:image {"id":7,"sizeSlug":"full"} -->\n<figure class=\'wp-block-image size-full\'><a href="/x"><img src="a.png" alt="" class=\'wp-image-7\'/></a></figure>\n<!-- /wp:image -->\n';
+	assert.deepStrictEqual(checkPattern(src), { errors: [], warnings: [] });
+});
+
+test('the wp:image class check is skipped when it cannot be judged', () => {
+	const cases = {
+		'PHP in the class value': '<!-- wp:image {"sizeSlug":"large"} -->\n<figure class="wp-block-image <?php echo esc_attr( $c ); ?>"><img src="a.png" alt=""/></figure>\n<!-- /wp:image -->\n',
+		'PHP prints attributes': '<!-- wp:image {"id":5} -->\n<figure class="wp-block-image"><img src="a.png" alt="" <?php echo $attrs; ?>/></figure>\n<!-- /wp:image -->\n',
+		'PHP in the delimiter': '<!-- wp:image {"id":<?php echo (int) $id; ?>} -->\n<figure class="wp-block-image"><img src="a.png" alt=""/></figure>\n<!-- /wp:image -->\n',
+		'attrs not JSON': '<!-- wp:image {sizeSlug:"large"} -->\n<figure class="wp-block-image"><img src="a.png" alt=""/></figure>\n<!-- /wp:image -->\n',
+		'old div wrapper': '<!-- wp:image {"align":"left"} -->\n<div class="wp-block-image"><figure class="alignleft"><img src="a.png" alt=""/></figure></div>\n<!-- /wp:image -->\n',
+	};
+	for (const [label, src] of Object.entries(cases)) {
+		assert.deepStrictEqual(rules(checkPattern(src).errors), [], label);
+	}
 });
 
 test('a className missing from the first element is a warning on the opener line', () => {
