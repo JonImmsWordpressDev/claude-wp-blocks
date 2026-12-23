@@ -65,6 +65,16 @@ if ( ! $wpb_post ) {
 	WP_CLI::error( "No post with ID {$wpb_id}." );
 }
 
+// Undo needs a revision of the current content. Core keeps none when revisions are off for
+// this post, and with a limit of one it prunes the old copy when it saves the new content.
+$wpb_keep    = wp_revisions_enabled( $wpb_post ) ? wp_revisions_to_keep( $wpb_post ) : 0;
+$wpb_no_undo = '';
+if ( 0 === $wpb_keep ) {
+	$wpb_no_undo = 'revisions are off for this post';
+} elseif ( 1 === $wpb_keep ) {
+	$wpb_no_undo = 'WordPress keeps only one revision of this post';
+}
+
 ob_start();
 include $wpb_file;
 $wpb_content = ob_get_clean();
@@ -92,6 +102,11 @@ if ( ! $wpb_confirm ) {
 	WP_CLI::log( 'Current content: ' . $wpb_describe( $wpb_old_blocks, $wpb_post->post_content ) . '.' );
 	WP_CLI::log( 'Pattern: ' . $wpb_describe( $wpb_new_blocks, $wpb_content ) . '.' );
 	WP_CLI::log( 'Everything in the post is replaced by the pattern.' );
+	if ( '' === $wpb_no_undo ) {
+		WP_CLI::log( 'Undo: a revision of the current content will be kept.' );
+	} else {
+		WP_CLI::warning( "No undo: {$wpb_no_undo}, so the current content cannot be restored afterwards. Save a copy first: wp post get {$wpb_id} --field=post_content > post-{$wpb_id}-backup.html" );
+	}
 	if ( $wpb_old_blocks > $wpb_new_blocks ) {
 		$wpb_extra = $wpb_old_blocks - $wpb_new_blocks;
 		WP_CLI::warning( sprintf( 'The post has %d more top-level %s than the pattern. Everything else on the page will be removed, so only continue if this pattern is the whole page, not one section of it.', $wpb_extra, 1 === $wpb_extra ? 'block' : 'blocks' ) );
@@ -102,6 +117,13 @@ if ( ! $wpb_confirm ) {
 // WP-CLI runs as no user, so kses would strip SVG, iframes and other wp:html content.
 // Whoever runs this already has shell access to the site.
 kses_remove_filters();
+
+$wpb_old_content = $wpb_post->post_content;
+if ( '' === $wpb_no_undo ) {
+	// Core saves a revision after an update, so it holds the new content, and a post never edited
+	// since it was created has none of the old. This saves one only if the latest differs.
+	wp_save_post_revision( $wpb_id );
+}
 
 // wp_update_post() unslashes its input, which would eat the backslashes in block attributes (", -).
 $wpb_result = wp_update_post(
@@ -118,4 +140,22 @@ if ( is_wp_error( $wpb_result ) ) {
 	WP_CLI::error( $wpb_result->get_error_message() );
 }
 
-WP_CLI::log( "Updated post {$wpb_id}. WordPress saved a revision; restore it from the post's Revisions screen to undo." );
+$wpb_undo_id = 0;
+if ( '' === $wpb_no_undo ) {
+	foreach ( wp_get_post_revisions( $wpb_id ) as $wpb_revision ) {
+		if ( ! wp_is_post_autosave( $wpb_revision ) && $wpb_revision->post_content === $wpb_old_content ) {
+			$wpb_undo_id = $wpb_revision->ID;
+			break;
+		}
+	}
+}
+
+if ( $wpb_undo_id ) {
+	WP_CLI::log( "Updated post {$wpb_id}. The previous content is in revision {$wpb_undo_id}; restore it from the post's Revisions screen to undo." );
+} elseif ( '' !== $wpb_no_undo ) {
+	WP_CLI::log( "Updated post {$wpb_id}." );
+	WP_CLI::warning( "No revision of the previous content was kept: {$wpb_no_undo}." );
+} else {
+	WP_CLI::log( "Updated post {$wpb_id}." );
+	WP_CLI::warning( 'No revision of the previous content was found, so it cannot be restored from the Revisions screen.' );
+}

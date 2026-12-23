@@ -26,7 +26,7 @@ Follow these steps in order. Target the post by ID only, NEVER by title.
    wp eval-file "${CLAUDE_PLUGIN_ROOT}/scripts/refresh-page.php" <slug> <post-id>
    ```
 
-   This changes nothing. Show its output (post ID, title, type, status, the pattern file it resolved, and the block and character counts of the current content and of the pattern) and ask the user to confirm that post ID and file. The command replaces the whole post, not one section of it. If the output has a warning that the post has more top-level blocks than the pattern, show it and ask the user to confirm they mean to replace the whole page, and that everything else on it will be removed, before going on. If it says several patterns share the name, ask which full slug they mean and stop. If the script reports an error, show it and stop.
+   This changes nothing. Show its output (post ID, title, type, status, the pattern file it resolved, and the block and character counts of the current content and of the pattern) and ask the user to confirm that post ID and file. The command replaces the whole post, not one section of it. If the output has a warning that the post has more top-level blocks than the pattern, show it and ask the user to confirm they mean to replace the whole page, and that everything else on it will be removed, before going on. If the output has a `No undo` warning, show it and the backup command it suggests, say plainly that the current content cannot be restored from WordPress afterwards, and ask whether to save that copy first or go on without one. If it says several patterns share the name, ask which full slug they mean and stop. If the script reports an error, show it and stop.
 
 4. Only after the user confirms, run it again with `confirm`:
 
@@ -34,4 +34,4 @@ Follow these steps in order. Target the post by ID only, NEVER by title.
    wp eval-file "${CLAUDE_PLUGIN_ROOT}/scripts/refresh-page.php" <slug> <post-id> confirm
    ```
 
-   Report the line it prints. WordPress saves a revision, so the user can undo it from the post's Revisions screen.
+   Report what it prints. When it names a revision, the user can undo the change from the post's Revisions screen. When it warns that no revision was kept, say so plainly: only a copy saved beforehand can bring the old content back.
