@@ -41,7 +41,7 @@ Errors go straight back to Claude, which fixes the file in the same turn. Warnin
 /wp-blocks:refresh-page about-page 42
 ```
 
-This replaces the whole content of post 42 with `patterns/about-page.php` from the active theme, so use it with full-page patterns. A one-section pattern like a hero would leave the page with only that section. For a pattern in a subfolder, give its path, like `/wp-blocks:refresh-page pages/about 42`; plain `about` also works when only one subfolder has an `about.php`. Claude shows you the post's title, type and status first, with how many blocks the post and the pattern have, and warns you when the post has more blocks than the pattern. Nothing changes until you confirm. WordPress saves a revision, so you can undo it from the post's Revisions screen.
+This replaces the whole content of post 42 with `patterns/about-page.php` from the active theme, so use it with full-page patterns. A one-section pattern like a hero would leave the page with only that section. For a pattern in a subfolder, give its path, like `/wp-blocks:refresh-page pages/about 42`; plain `about` also works when only one subfolder has an `about.php`. Claude shows you the post's title, type and status first, with how many blocks the post and the pattern have, and warns you when the post has more blocks than the pattern. Nothing changes until you confirm. A revision of the current content is kept first, so you can undo it from the post's Revisions screen. When the post cannot keep one (revisions are off for it, or limited to one), Claude warns you before the change and shows a command to save a copy.
 
 Run Claude from the site's root folder, or tell it the WordPress path. On Local, start Claude from the site shell.
 
