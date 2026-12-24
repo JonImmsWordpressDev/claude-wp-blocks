@@ -6,7 +6,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { checkPattern } = require('../lib/check');
+const { checkPattern, findReferences } = require('../lib/check');
 
 // Since WordPress 6.4 a theme's patterns/ folder is scanned recursively,
 // so patterns/sections/hero.php registers like patterns/hero.php.
@@ -41,6 +41,93 @@ function isThemeRoot(dir) {
 	}
 }
 
+// The theme folder a pattern, template or part belongs to: the nearest patterns/, templates/ or parts/ folder
+// whose parent is a theme. Null when there is none.
+function themeRootOf(filePath, themeRoot = isThemeRoot) {
+	const parts = String(filePath).split(/[\\/]/);
+	parts.pop();
+	for (let i = parts.length - 1; i >= 0; i--) {
+		if (!['patterns', ...TEMPLATE_FOLDERS].includes(parts[i].toLowerCase())) continue;
+		const root = parts.slice(0, i).join('/') || '.';
+		if (themeRoot(root)) return root;
+	}
+	return null;
+}
+
+function readHeader(file, name) {
+	try {
+		const match = fs.readFileSync(file, 'utf8').slice(0, 8192).match(new RegExp(`^[ \\t\\/*#@]*${name}:[ \\t]*(.+)$`, 'im'));
+		return match ? match[1].trim() : null;
+	} catch {
+		return null;
+	}
+}
+
+function phpFiles(dir) {
+	let entries;
+	try {
+		entries = fs.readdirSync(dir, { withFileTypes: true });
+	} catch {
+		return [];
+	}
+	return entries.flatMap((entry) => {
+		const full = path.join(dir, entry.name);
+		if (entry.isDirectory()) return phpFiles(full);
+		return entry.name.toLowerCase().endsWith('.php') ? [full] : [];
+	});
+}
+
+// The theme and its parent (from style.css Template:), with what each can resolve.
+function themeChain(root) {
+	const themes = [root];
+	const parent = readHeader(path.join(root, 'style.css'), 'Template');
+	if (parent && parent !== path.basename(path.resolve(root))) {
+		const parentRoot = path.join(root, '..', parent);
+		if (fs.existsSync(parentRoot)) themes.push(parentRoot);
+	}
+	return themes.map((dir) => ({
+		dir,
+		slug: path.basename(path.resolve(dir)),
+		textDomain: readHeader(path.join(dir, 'style.css'), 'Text Domain'),
+		patternSlugs: phpFiles(path.join(dir, 'patterns'))
+			.map((file) => readHeader(file, 'Slug'))
+			.filter(Boolean),
+	}));
+}
+
+const missingPart = (slug) =>
+	`wp:template-part "${slug}" has no parts/${slug}.html in this theme or its parent. The editor shows "Template part has been deleted or is unavailable" and the front end renders nothing there. Fix the slug, or create the part.`;
+const missingPattern = (slug) =>
+	`wp:pattern "${slug}" matches no "Slug:" header in this theme's patterns/ folder or its parent's. The editor shows an empty placeholder and the front end renders nothing there. Fix the slug, or create the pattern.`;
+
+// Warnings for template parts and theme patterns that the theme does not have. Patterns from another
+// namespace (core, plugins) and parts that name a different theme are left alone.
+function missingReferences(references, filePath, themeRoot = isThemeRoot) {
+	if (!references.length) return [];
+	const root = themeRootOf(filePath, themeRoot);
+	if (!root) return [];
+	const themes = themeChain(root);
+	const themeSlugs = new Set(themes.map((t) => t.slug));
+	const patternSlugs = new Set(themes.flatMap((t) => t.patternSlugs));
+	const namespaces = new Set(
+		themes.flatMap((t) => [t.slug, t.textDomain, ...t.patternSlugs.map((s) => s.split('/')[0])]).filter(Boolean),
+	);
+
+	const warnings = [];
+	for (const ref of references) {
+		if (ref.block === 'template-part') {
+			if (ref.theme && !themeSlugs.has(ref.theme)) continue;
+			if (themes.some((t) => fs.existsSync(path.join(t.dir, 'parts', `${ref.slug}.html`)))) continue;
+			warnings.push({ line: ref.line, rule: 'missing-reference', message: missingPart(ref.slug) });
+		} else if (ref.block === 'pattern') {
+			const namespace = ref.slug.includes('/') ? ref.slug.split('/')[0] : null;
+			if (!namespace || !namespaces.has(namespace) || patternSlugs.has(ref.slug)) continue;
+			warnings.push({ line: ref.line, rule: 'missing-reference', message: missingPattern(ref.slug) });
+		}
+	}
+	return warnings;
+}
+
 // 'pattern', 'template' (block template or template part) or null for files the hook skips.
 function fileKind(filePath, themeRoot = isThemeRoot) {
 	if (isPatternFile(filePath)) return 'pattern';
@@ -62,7 +149,9 @@ function main() {
 		const kind = filePath && fileKind(filePath);
 		if (!kind) return 0;
 
-		const { errors, warnings } = checkPattern(fs.readFileSync(filePath, 'utf8'), { kind });
+		const source = fs.readFileSync(filePath, 'utf8');
+		const { errors, warnings: found } = checkPattern(source, { kind });
+		const warnings = [...found, ...missingReferences(findReferences(source), filePath)];
 		const file = displayPath(filePath);
 
 		if (errors.length) {
@@ -84,4 +173,4 @@ function main() {
 
 if (require.main === module) process.exitCode = main();
 
-module.exports = { isPatternFile, templateThemeRoots, fileKind };
+module.exports = { isPatternFile, templateThemeRoots, fileKind, themeRootOf, missingReferences };
