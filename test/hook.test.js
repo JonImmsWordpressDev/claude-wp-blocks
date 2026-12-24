@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { isPatternFile, templateThemeRoots, fileKind, themeRootOf } = require('../scripts/check-pattern');
+const { isPatternFile, templateThemeRoots, fileKind, themeRootOf, registeredPatterns } = require('../scripts/check-pattern');
 
 const script = path.join(__dirname, '..', 'scripts', 'check-pattern.js');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wpb-'));
@@ -216,4 +216,49 @@ test('references are not resolved outside a theme', () => {
 	const result = run(write(file));
 	assert.strictEqual(result.status, 0);
 	assert.strictEqual(result.stdout + result.stderr, '');
+});
+
+function phpTheme(name, files) {
+	const root = path.join(tmp, name);
+	for (const [rel, text] of Object.entries({ 'style.css': '/*\nTheme Name: Acme\nText Domain: acme\n*/\n', 'theme.json': '{}', ...files })) {
+		const dest = path.join(root, rel);
+		fs.mkdirSync(path.dirname(dest), { recursive: true });
+		fs.writeFileSync(dest, text);
+	}
+	return root;
+}
+
+const heroTemplate = '<!-- wp:pattern {"slug":"acme/hero"} /-->\n<!-- wp:pattern {"slug":"acme/gone"} /-->\n';
+
+test('a pattern registered with register_block_pattern() in the theme PHP is not a missing reference', () => {
+	const root = phpTheme('php-patterns', {
+		'functions.php': "<?php\nrequire __DIR__ . '/inc/patterns.php';\n",
+		'inc/patterns.php':
+			"<?php\nadd_action( 'init', function () {\n\tif ( function_exists( 'register_block_pattern' ) ) {\n" +
+			"\t\tregister_block_pattern(\n\t\t\t'acme/hero',\n\t\t\tarray( 'title' => 'Hero', 'content' => '' )\n\t\t);\n" +
+			"\t\tregister_block_pattern( \"acme/banner\", array() );\n\t\tregister_block_pattern_category( 'acme', array() );\n\t}\n} );\n",
+		'vendor/lib/patterns.php': "<?php\nregister_block_pattern( 'acme/gone', array() );\n",
+		'templates/index.html': heroTemplate,
+	});
+	assert.deepStrictEqual(registeredPatterns(root), { slugs: ['acme/hero', 'acme/banner'], computed: false });
+	const result = run(write(path.join(root, 'templates', 'index.html')));
+	assert.strictEqual(result.status, 0);
+	const context = JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
+	assert.strictEqual(context.split('\n').length, 1, context);
+	assert.match(context, /index\.html:2 {2}\[missing-reference\] wp:pattern "acme\/gone"/);
+});
+
+test('a theme that registers patterns with computed slugs skips the pattern part of missing-reference', () => {
+	const root = phpTheme('php-computed', {
+		'functions.php':
+			"<?php\nforeach ( array( 'hero', 'cta' ) as $name ) {\n\tregister_block_pattern( 'acme/' . $name, array() );\n}\n" +
+			"register_block_pattern( \"acme/$name-alt\", array() );\n",
+		'templates/index.html': heroTemplate + '<!-- wp:template-part {"slug":"nope"} /-->\n',
+	});
+	assert.strictEqual(registeredPatterns(root).computed, true);
+	const result = run(write(path.join(root, 'templates', 'index.html')));
+	assert.strictEqual(result.status, 0);
+	const context = JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
+	assert.strictEqual(context.split('\n').length, 1, context);
+	assert.match(context, /wp:template-part "nope"/);
 });
