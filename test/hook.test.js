@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { isPatternFile, templateThemeRoots, fileKind } = require('../scripts/check-pattern');
+const { isPatternFile, templateThemeRoots, fileKind, themeRootOf } = require('../scripts/check-pattern');
 
 const script = path.join(__dirname, '..', 'scripts', 'check-pattern.js');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wpb-'));
@@ -144,6 +144,76 @@ test('a template part in a theme with only a style.css header is checked', () =>
 
 test('an .html file in a templates/ folder outside a theme: exit 0, no output', () => {
 	const result = run(write(themeFile('web-app', 'templates/email.html', ['style.css', 'body { margin: 0; }'])));
+	assert.strictEqual(result.status, 0);
+	assert.strictEqual(result.stdout + result.stderr, '');
+});
+
+test('themeRootOf: the nearest patterns/, templates/ or parts/ folder whose parent is a theme', () => {
+	const theme = (dir) => dir === '/a/theme';
+	assert.strictEqual(themeRootOf('/a/theme/patterns/sections/hero.php', theme), '/a/theme');
+	assert.strictEqual(themeRootOf('/a/theme/templates/home.html', theme), '/a/theme');
+	assert.strictEqual(themeRootOf('C:\\a\\theme\\parts\\header.html', () => true), 'C:/a/theme');
+	assert.strictEqual(themeRootOf('/a/app/templates/home.html', theme), null);
+});
+
+function referenceTheme() {
+	const root = path.join(tmp, 'refs');
+	const put = (rel, text) => {
+		const dest = path.join(root, rel);
+		fs.mkdirSync(path.dirname(dest), { recursive: true });
+		fs.writeFileSync(dest, text);
+		return dest;
+	};
+	put('parent/style.css', '/*\nTheme Name: Parent\nText Domain: parent\n*/\n');
+	put('parent/parts/footer.html', '<!-- wp:paragraph -->\n<p>Footer</p>\n<!-- /wp:paragraph -->\n');
+	put('parent/patterns/cta.php', '<?php\n/**\n * Title: CTA\n * Slug: parent/cta\n */\n?>\n');
+	put('child/style.css', '/*\nTheme Name: Child\nTemplate: parent\nText Domain: child\n*/\n');
+	put('child/theme.json', '{}');
+	put('child/parts/header.html', '<!-- wp:paragraph -->\n<p>Header</p>\n<!-- /wp:paragraph -->\n');
+	put('child/patterns/sections/hero.php', '<?php\n/**\n * Title: Hero\n * Slug: demo/hero\n */\n?>\n');
+	return put;
+}
+
+test('a template part or theme pattern the theme does not have is a missing-reference warning', () => {
+	const put = referenceTheme();
+	const file = put(
+		'child/templates/home.html',
+		[
+			'<!-- wp:template-part {"slug":"heade","tagName":"header"} /-->',
+			'<!-- wp:pattern {"slug":"demo/does-not-exist"} /-->',
+			'<!-- wp:template-part {"slug":"header","tagName":"header"} /-->',
+			'<!-- wp:pattern {"slug":"demo/hero"} /-->',
+			'<!-- wp:pattern {"slug":"parent/cta"} /-->',
+			'<!-- wp:template-part {"slug":"footer","theme":"parent"} /-->',
+			'<!-- wp:pattern {"slug":"parent/gone"} /-->',
+			'<!-- wp:pattern {"slug":"core/query-standard-posts"} /-->',
+			'<!-- wp:pattern {"slug":"woocommerce/product-grid"} /-->',
+			'<!-- wp:template-part {"slug":"sidebar","theme":"other-theme"} /-->',
+		].join('\n'),
+	);
+	const result = run(write(file));
+	assert.strictEqual(result.status, 0);
+	const context = JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
+	const lines = context.split('\n');
+	assert.strictEqual(lines.length, 3, context);
+	assert.match(lines[0], /home\.html:1 {2}\[missing-reference\] wp:template-part "heade" has no parts\/heade\.html/);
+	assert.match(lines[1], /home\.html:2 {2}\[missing-reference\] wp:pattern "demo\/does-not-exist"/);
+	assert.match(lines[2], /home\.html:7 {2}\[missing-reference\] wp:pattern "parent\/gone"/);
+});
+
+test('a pattern that includes a missing part is warned too, and errors still block', () => {
+	const put = referenceTheme();
+	const file = put('child/patterns/page.php', '<!-- wp:template-part {"slug":"nav"} /-->\n<!-- stray -->\n');
+	const result = run(write(file));
+	assert.strictEqual(result.status, 2);
+	assert.match(result.stderr, /\[bare-comment\]/);
+	assert.match(result.stderr, /page\.php:1 {2}\[missing-reference\] wp:template-part "nav"/);
+});
+
+test('references are not resolved outside a theme', () => {
+	const file = path.join(patterns, 'refs-no-theme.php');
+	fs.writeFileSync(file, '<!-- wp:template-part {"slug":"nowhere"} /-->\n');
+	const result = run(write(file));
 	assert.strictEqual(result.status, 0);
 	assert.strictEqual(result.stdout + result.stderr, '');
 });

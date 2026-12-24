@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { checkPattern } = require('../lib/check');
+const { checkPattern, findReferences } = require('../lib/check');
 
 const fixture = (name) => fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
 const rules = (findings) => findings.map((f) => f.rule);
@@ -256,6 +256,37 @@ test('a comment inside a block in a template suggests removing it, not PHP', () 
 	assert.deepStrictEqual(rules(warnings), ['bare-comment']);
 	assert.doesNotMatch(warnings[0].message, /<\?php/);
 	assert.match(checkPattern(source).warnings[0].message, /<\?php/);
+});
+
+test('findReferences lists template parts and patterns by slug, with the line', () => {
+	const source = [
+		'<!-- wp:template-part {"slug":"header","tagName":"header"} /-->',
+		'<!-- wp:group -->',
+		'<div class="wp-block-group"><!-- wp:pattern {"slug":"demo/hero"} /--></div>',
+		'<!-- /wp:group -->',
+		'<!-- wp:template-part {"slug":"footer","theme":"parent"} -->',
+		'<!-- /wp:template-part -->',
+		'<!-- wp:core/pattern {"slug":"core/query-standard-posts"} /-->',
+	].join('\n');
+	assert.deepStrictEqual(findReferences(source), [
+		{ line: 1, block: 'template-part', slug: 'header' },
+		{ line: 3, block: 'pattern', slug: 'demo/hero' },
+		{ line: 5, block: 'template-part', slug: 'footer', theme: 'parent' },
+		{ line: 7, block: 'pattern', slug: 'core/query-standard-posts' },
+	]);
+});
+
+test('findReferences skips raw blocks, PHP-printed attributes and attributes that are not JSON', () => {
+	const source = [
+		'<!-- wp:html -->',
+		'<!-- wp:template-part {"slug":"inside-html"} /-->',
+		'<!-- /wp:html -->',
+		'<!-- wp:pattern {"slug":"<?php echo esc_attr( $slug ); ?>"} /-->',
+		'<!-- wp:template-part {slug:header} /-->',
+		'<!-- wp:template-part /-->',
+		'<!-- wp:template-part {"slug":""} /-->',
+	].join('\n');
+	assert.deepStrictEqual(findReferences(source), []);
 });
 
 test('local hosts and uploads URLs are site-specific warnings, one per URL', () => {
