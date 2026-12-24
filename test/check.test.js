@@ -15,7 +15,6 @@ for (const name of [
 	'good-no-close-tag.php',
 	'good-image.php',
 	'good-image-block-size.php',
-	'good-image-classes.php',
 ]) {
 	test(`${name} has no findings`, () => {
 		const result = checkPattern(fixture(name));
@@ -23,6 +22,12 @@ for (const name of [
 		assert.deepStrictEqual(result.warnings, []);
 	});
 }
+
+test('good-image-classes.php has no errors, only the media ID warning', () => {
+	const result = checkPattern(fixture('good-image-classes.php'));
+	assert.deepStrictEqual(result.errors, []);
+	assert.deepStrictEqual(rules(result.warnings), ['site-specific']);
+});
 
 test('a comment inside wp:html is not an error', () => {
 	assert.deepStrictEqual(checkPattern(fixture('good-comment-in-html.php')).errors, []);
@@ -163,7 +168,7 @@ test('wp:image classes its attributes produce are an error when missing', () => 
 	assert.match(errors[0].message, /"size-large"/);
 	assert.match(errors[1].message, /img/);
 	assert.match(errors[1].message, /"wp-image-123"/);
-	assert.deepStrictEqual(warnings, []);
+	assert.deepStrictEqual(rules(warnings), ['site-specific']);
 });
 
 test('wp:image align and resize classes are expected on the figure', () => {
@@ -180,7 +185,9 @@ test('wp:image without sizeSlug, align, size or id needs no extra classes', () =
 
 test('wp:image classes are found inside a link and in single quotes', () => {
 	const src = '<!-- wp:image {"id":7,"sizeSlug":"full"} -->\n<figure class=\'wp-block-image size-full\'><a href="/x"><img src="a.png" alt="" class=\'wp-image-7\'/></a></figure>\n<!-- /wp:image -->\n';
-	assert.deepStrictEqual(checkPattern(src), { errors: [], warnings: [] });
+	const { errors, warnings } = checkPattern(src);
+	assert.deepStrictEqual(errors, []);
+	assert.deepStrictEqual(rules(warnings), ['site-specific']);
 });
 
 test('the wp:image class check is skipped when it cannot be judged', () => {
@@ -249,4 +256,55 @@ test('a comment inside a block in a template suggests removing it, not PHP', () 
 	assert.deepStrictEqual(rules(warnings), ['bare-comment']);
 	assert.doesNotMatch(warnings[0].message, /<\?php/);
 	assert.match(checkPattern(source).warnings[0].message, /<\?php/);
+});
+
+test('local hosts and uploads URLs are site-specific warnings, one per URL', () => {
+	const { errors, warnings } = checkPattern(fixture('bad-site-specific.php'));
+	assert.deepStrictEqual(errors, []);
+	assert.deepStrictEqual(
+		warnings.map((w) => [w.line, w.rule]),
+		[
+			[7, 'site-specific'],
+			[8, 'site-specific'],
+			[11, 'site-specific'],
+			[11, 'site-specific'],
+			[15, 'site-specific'],
+			[16, 'site-specific'],
+			[19, 'site-specific'],
+			[24, 'site-specific'],
+		],
+	);
+	assert.match(warnings[0].message, /media library item 42 \("id"\)/);
+	assert.match(warnings[0].message, /wp-image-42/);
+	assert.match(warnings[1].message, /"http:\/\/demo\.local\/wp-content\/uploads\/2026\/01\/hero\.jpg" points at demo\.local/);
+	assert.match(warnings[1].message, /get_theme_file_uri/);
+	assert.match(warnings[2].message, /item 7 \("id"\)/);
+	assert.match(warnings[3].message, /localhost, a local development host/);
+	assert.match(warnings[4].message, /item 9 \("mediaId"\)/);
+	assert.match(warnings[5].message, /"\/wp-content\/uploads\/side\.png" points at this site's media library uploads/);
+	assert.match(warnings[6].message, /items 3, 4 \("ids"\)/);
+	assert.match(warnings[7].message, /mysite\.test/);
+});
+
+test('theme URLs, other hosts and PHP-printed values are not site-specific', () => {
+	const cases = {
+		'theme asset via PHP': '<!-- wp:image -->\n<figure class="wp-block-image"><img src="<?php echo esc_url( get_theme_file_uri( \'assets/a.jpg\' ) ); ?>" alt=""/></figure>\n<!-- /wp:image -->\n',
+		'uploads URL printed by PHP': '<!-- wp:paragraph -->\n<p><a href="<?php echo esc_url( \'http://demo.local/wp-content/uploads/a.pdf\' ); ?>">PDF</a></p>\n<!-- /wp:paragraph -->\n',
+		'public host': '<!-- wp:paragraph -->\n<p><a href="https://wordpress.org/local/test">Link</a></p>\n<!-- /wp:paragraph -->\n',
+		'host merely containing local': '<!-- wp:paragraph -->\n<p><a href="https://localhost.example.com/">Link</a></p>\n<!-- /wp:paragraph -->\n',
+		'ID printed by PHP': '<!-- wp:image {"id":<?php echo (int) $id; ?>} -->\n<figure class="wp-block-image"><img src="a.png" alt=""/></figure>\n<!-- /wp:image -->\n',
+		'id on a block that keeps no media': '<!-- wp:heading {"id":"intro"} -->\n<h2 class="wp-block-heading">Intro</h2>\n<!-- /wp:heading -->\n',
+		'empty gallery ids': '<!-- wp:gallery {"ids":[]} -->\n<figure class="wp-block-gallery"></figure>\n<!-- /wp:gallery -->\n',
+	};
+	for (const [label, src] of Object.entries(cases)) {
+		assert.deepStrictEqual(checkPattern(src).warnings, [], label);
+	}
+});
+
+test('a template gets the pattern advice for site-specific URLs, not PHP to paste', () => {
+	const src = '<!-- wp:cover {"url":"http://localhost:8888/wp-content/uploads/bg.jpg"} -->\n<div class="wp-block-cover"><img class="wp-block-cover__image-background" alt="" src="http://localhost:8888/wp-content/uploads/bg.jpg"/><div class="wp-block-cover__inner-container"></div></div>\n<!-- /wp:cover -->\n';
+	const { warnings } = checkPattern(src, { kind: 'template' });
+	assert.deepStrictEqual(rules(warnings), ['site-specific']);
+	assert.match(warnings[0].message, /Template files can't run PHP/);
+	assert.doesNotMatch(warnings[0].message, /<\?php/);
 });
