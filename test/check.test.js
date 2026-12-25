@@ -15,6 +15,7 @@ for (const name of [
 	'good-no-close-tag.php',
 	'good-image.php',
 	'good-image-block-size.php',
+	'good-php-attrs.php',
 ]) {
 	test(`${name} has no findings`, () => {
 		const result = checkPattern(fixture(name));
@@ -199,7 +200,8 @@ test('the wp:image class check is skipped when it cannot be judged', () => {
 		'old div wrapper': '<!-- wp:image {"align":"left"} -->\n<div class="wp-block-image"><figure class="alignleft"><img src="a.png" alt=""/></figure></div>\n<!-- /wp:image -->\n',
 	};
 	for (const [label, src] of Object.entries(cases)) {
-		assert.deepStrictEqual(rules(checkPattern(src).errors), [], label);
+		const errors = rules(checkPattern(src).errors).filter((rule) => rule !== 'delimiter-attributes');
+		assert.deepStrictEqual(errors, [], label);
 	}
 });
 
@@ -238,7 +240,9 @@ test('the class check is skipped when it cannot be judged', () => {
 		'no className': '<!-- wp:group {"layout":{"type":"constrained"}} -->\n<div class="wp-block-group"></div>\n<!-- /wp:group -->\n',
 	};
 	for (const [label, src] of Object.entries(cases)) {
-		assert.deepStrictEqual(checkPattern(src), { errors: [], warnings: [] }, label);
+		const { errors, warnings } = checkPattern(src);
+		assert.deepStrictEqual(rules(errors).filter((rule) => rule !== 'delimiter-attributes'), [], label);
+		assert.deepStrictEqual(warnings, [], label);
 	}
 });
 
@@ -338,4 +342,39 @@ test('a template gets the pattern advice for site-specific URLs, not PHP to past
 	assert.deepStrictEqual(rules(warnings), ['site-specific']);
 	assert.match(warnings[0].message, /Template files can't run PHP/);
 	assert.doesNotMatch(warnings[0].message, /<\?php/);
+});
+
+for (const [name, block] of [
+	['bad-attrs-trailing-comma.php', 'group'],
+	['bad-attrs-single-quotes.php', 'group'],
+	['bad-attrs-unquoted-keys.php', 'group'],
+]) {
+	test(`${name}: attributes that aren't valid JSON are an error`, () => {
+		const { errors, warnings } = checkPattern(fixture(name));
+		assert.deepStrictEqual(rules(errors), ['delimiter-attributes']);
+		assert.strictEqual(errors[0].line, 6);
+		assert.match(errors[0].message, new RegExp(`wp:${block}'s attributes aren't valid JSON`));
+		assert.match(errors[0].message, /trailing comma, single quotes or unquoted keys/);
+		assert.doesNotMatch(errors[0].message, /line \d+ column/);
+		assert.deepStrictEqual(warnings, []);
+	});
+}
+
+test('attributes that are not a JSON object are an error, and the block still balances', () => {
+	const { errors, warnings } = checkPattern(fixture('bad-attrs-html.php'));
+	assert.deepStrictEqual(rules(errors), ['delimiter-attributes']);
+	assert.strictEqual(errors[0].line, 6);
+	assert.match(errors[0].message, /Classic block/);
+	assert.deepStrictEqual(warnings, []);
+});
+
+test('bad attributes on a self-closing block are an error', () => {
+	const { errors } = checkPattern('<!-- wp:spacer {"height":"2rem",} /-->\n<!-- wp:separator class="wide" /-->\n');
+	assert.deepStrictEqual(rules(errors), ['delimiter-attributes', 'delimiter-attributes']);
+	assert.deepStrictEqual(errors.map((e) => e.line), [1, 2]);
+});
+
+test('attributes are not judged inside wp:html', () => {
+	const source = '<!-- wp:html -->\n<!-- wp:paragraph class="lead" -->\n<!-- /wp:html -->\n';
+	assert.deepStrictEqual(checkPattern(source).errors, []);
 });
