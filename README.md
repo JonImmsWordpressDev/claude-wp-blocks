@@ -27,6 +27,7 @@ After Claude writes or edits a `.php` file inside a `patterns/` folder, includin
 
 - **bare-comment** (error) — an HTML comment between blocks. A comment inside a block's own markup is a warning.
 - **delimiter-spacing** (error) — a delimiter written without spaces, like `<!--wp:paragraph-->`. Gutenberg reads it as a plain comment.
+- **delimiter-attributes** (error): a delimiter whose attributes Gutenberg can't read. Attributes that aren't valid JSON (a trailing comma, single quotes, unquoted keys) are dropped, so `className`, `layout`, `align` and the rest are lost; text that isn't a JSON object, like `<!-- wp:paragraph class="lead" -->`, stops it being a delimiter at all, so the content becomes a Classic block. Skipped when PHP prints the attributes.
 - **unbalanced** (error) — a block that isn't closed, or a closer for the wrong block.
 - **image-dimensions** (error): `width` or `height` on the image tag inside `wp:image`. The block keeps its size in its own attributes, so the editor marks it invalid.
 - **image-classes** (error): a class that `wp:image` writes from its own attributes is missing from its markup: `size-<sizeSlug>`, `align<align>` or `is-resized` (when `width` or `height` is set) on the figure, or `wp-image-<id>` on the image tag. The editor rebuilds the markup from the attributes, so the block shows as invalid or is rewritten on the first save. Skipped when PHP could print those classes.
