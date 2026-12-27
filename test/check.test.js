@@ -336,6 +336,37 @@ test('theme URLs, other hosts and PHP-printed values are not site-specific', () 
 	}
 });
 
+test('URLs on DDEV, Lando, *.localhost and loopback hosts are site-specific', () => {
+	const urls = {
+		'https://mysite.localhost/wp-content/themes/t/a.png': 'mysite.localhost',
+		'https://mysite.ddev.site/wp-content/themes/t/a.png': 'mysite.ddev.site',
+		'https://mysite.lndo.site/about/': 'mysite.lndo.site',
+		'http://0.0.0.0:8888/about/': '0.0.0.0',
+		'http://[::1]:8080/x': '[::1]',
+		'http://[::1]/x': '[::1]',
+	};
+	for (const [url, host] of Object.entries(urls)) {
+		const { warnings } = checkPattern(`<!-- wp:paragraph -->\n<p><a href="${url}">Link</a></p>\n<!-- /wp:paragraph -->\n`);
+		assert.deepStrictEqual(rules(warnings), ['site-specific'], url);
+		assert.ok(warnings[0].message.includes(`points at ${host}, a local development host`), url);
+	}
+});
+
+test('public hosts that only resemble the new local hosts are not site-specific', () => {
+	const urls = [
+		'https://ddev.site/docs/',
+		'https://localhost.example.com/',
+		'https://mysite.ddev.site.example.com/',
+		'https://lndo.site/',
+		'http://[2001:db8::1]/x',
+		'http://10.0.0.0/x',
+	];
+	for (const url of urls) {
+		const src = `<!-- wp:paragraph -->\n<p><a href="${url}">Link</a></p>\n<!-- /wp:paragraph -->\n`;
+		assert.deepStrictEqual(checkPattern(src).warnings, [], url);
+	}
+});
+
 test('a template gets the pattern advice for site-specific URLs, not PHP to paste', () => {
 	const src = '<!-- wp:cover {"url":"http://localhost:8888/wp-content/uploads/bg.jpg"} -->\n<div class="wp-block-cover"><img class="wp-block-cover__image-background" alt="" src="http://localhost:8888/wp-content/uploads/bg.jpg"/><div class="wp-block-cover__inner-container"></div></div>\n<!-- /wp:cover -->\n';
 	const { warnings } = checkPattern(src, { kind: 'template' });
