@@ -186,9 +186,27 @@ function missingReferences(references, filePath, themeRoot = isThemeRoot) {
 	return warnings;
 }
 
+function readStart(file) {
+	try {
+		return fs.readFileSync(file, 'utf8').slice(0, 8192);
+	} catch {
+		return '';
+	}
+}
+
+// Other projects have patterns/ folders of PHP too (Laravel views, pattern libraries), so a file there is
+// a block pattern only when its patterns/ folder sits in a theme, or it has a pattern header or block markup.
+// That keeps plugin pattern folders checked. Blade views are never patterns.
+function isBlockPattern(filePath, themeRoot = isThemeRoot, read = readStart) {
+	if (!isPatternFile(filePath) || /\.blade\.php$/i.test(filePath)) return false;
+	if (themeRootOf(filePath, themeRoot)) return true;
+	const head = read(filePath);
+	return /^[ \t\/*#@]*(?:Title|Slug):/im.test(head) || /<!--\s*wp:/.test(head);
+}
+
 // 'pattern', 'template' (block template or template part) or null for files the hook skips.
-function fileKind(filePath, themeRoot = isThemeRoot) {
-	if (isPatternFile(filePath)) return 'pattern';
+function fileKind(filePath, themeRoot = isThemeRoot, read = readStart) {
+	if (isBlockPattern(filePath, themeRoot, read)) return 'pattern';
 	return templateThemeRoots(filePath).some(themeRoot) ? 'template' : null;
 }
 
@@ -231,4 +249,4 @@ function main() {
 
 if (require.main === module) process.exitCode = main();
 
-module.exports = { isPatternFile, templateThemeRoots, fileKind, themeRootOf, missingReferences, registeredPatterns };
+module.exports = { isPatternFile, isBlockPattern, templateThemeRoots, fileKind, themeRootOf, missingReferences, registeredPatterns };
