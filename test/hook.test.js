@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { isPatternFile, templateThemeRoots, fileKind, themeRootOf, registeredPatterns } = require('../scripts/check-pattern');
+const { isPatternFile, isBlockPattern, templateThemeRoots, fileKind, themeRootOf, registeredPatterns } = require('../scripts/check-pattern');
 
 const script = path.join(__dirname, '..', 'scripts', 'check-pattern.js');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wpb-'));
@@ -119,6 +119,51 @@ test('fileKind: patterns always, templates only inside a theme', () => {
 	assert.strictEqual(fileKind('/a/app/templates/email.html', theme), null);
 	assert.strictEqual(fileKind('/a/theme/patterns/hero.html', theme), null);
 	assert.strictEqual(fileKind('/a/functions.php', theme), null);
+});
+
+test('isBlockPattern: a theme pattern, or a file with a pattern header or block markup', () => {
+	const theme = (dir) => dir === '/a/theme';
+	const read = (text) => () => text;
+	assert.strictEqual(isBlockPattern('/a/theme/patterns/hero.php', theme, read('')), true);
+	assert.strictEqual(isBlockPattern('/a/plugin/patterns/hero.php', theme, read('<?php\n/**\n * Title: Hero\n */')), true);
+	assert.strictEqual(isBlockPattern('/a/plugin/patterns/hero.php', theme, read(' * Slug: acme/hero')), true);
+	assert.strictEqual(isBlockPattern('/a/plugin/patterns/hero.php', theme, read('<!-- wp:paragraph --><p>Hi</p>')), true);
+	assert.strictEqual(isBlockPattern('/a/app/patterns/card.php', theme, read('<!-- Card -->\n<div class="card"></div>')), false);
+	assert.strictEqual(isBlockPattern('/a/app/patterns/card.blade.php', theme, read('<!-- wp:paragraph -->')), false);
+	assert.strictEqual(isBlockPattern('/a/theme/patterns/card.BLADE.php', theme, read('')), false);
+	assert.strictEqual(isBlockPattern('/a/theme/patterns/hero.html', theme, read('<!-- wp:paragraph -->')), false);
+});
+
+test('a Laravel view in a patterns/ folder outside WordPress: exit 0, no output', () => {
+	const dir = path.join(tmp, 'laravel', 'resources', 'views', 'patterns');
+	fs.mkdirSync(dir, { recursive: true });
+	const blade = path.join(dir, 'card.blade.php');
+	const view = path.join(dir, 'card.php');
+	const markup = '<!-- Card used on the pricing page -->\n<div class="card">\n  <h3>{{ $title }}</h3>\n</div>\n';
+	fs.writeFileSync(blade, markup);
+	fs.writeFileSync(view, markup);
+	for (const file of [blade, view]) {
+		const result = run(write(file));
+		assert.strictEqual(result.status, 0);
+		assert.strictEqual(result.stdout + result.stderr, '');
+	}
+});
+
+test('a plugin pattern with a Title header is still checked outside a theme', () => {
+	const dest = path.join(tmp, 'plugin', 'patterns', 'bad-bare-comment.php');
+	fs.mkdirSync(path.dirname(dest), { recursive: true });
+	fs.copyFileSync(path.join(__dirname, 'fixtures', 'bad-bare-comment.php'), dest);
+	const result = run(write(dest));
+	assert.strictEqual(result.status, 2);
+	assert.match(result.stderr, /bare-comment/);
+});
+
+test('a pattern without a header is still checked when it holds block markup', () => {
+	const dest = path.join(tmp, 'plugin', 'patterns', 'no-header.php');
+	fs.writeFileSync(dest, '<!-- wp:paragraph --><p>One</p><!-- /wp:paragraph -->\n<!-- Divider -->\n');
+	const result = run(write(dest));
+	assert.strictEqual(result.status, 2);
+	assert.match(result.stderr, /bare-comment/);
 });
 
 function themeFile(root, rel, marker) {
