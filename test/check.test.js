@@ -119,6 +119,25 @@ test('a self-closing delimiter needs a space before /-->', () => {
 	assert.deepStrictEqual(checkPattern('<!-- wp:spacer {"height":"2rem"} /-->\n'), { errors: [], warnings: [] });
 });
 
+test('attributes written straight after the block name are a spacing error, not a bare comment', () => {
+	const top = checkPattern('<!-- wp:heading{"level":3} -->\n<h3 class="wp-block-heading">x</h3>\n<!-- /wp:heading -->\n');
+	assert.deepStrictEqual(rules(top.errors), ['delimiter-spacing']);
+	assert.strictEqual(top.errors[0].line, 1);
+	assert.match(top.errors[0].message, /<!-- wp:heading \{\.\.\.\} -->/);
+	assert.deepStrictEqual(top.warnings, []);
+
+	const nested = checkPattern(
+		'<!-- wp:group -->\n<div class="wp-block-group"><!-- wp:paragraph{"className":"lead"} -->\n<p class="lead">Hi</p>\n<!-- /wp:paragraph --></div>\n<!-- /wp:group -->\n'
+	);
+	assert.deepStrictEqual(rules(nested.errors), ['delimiter-spacing']);
+	assert.strictEqual(nested.errors[0].line, 2);
+	assert.deepStrictEqual(nested.warnings, []);
+
+	const selfClosing = checkPattern('<!-- wp:pattern{"slug":"a/b"} /-->\n');
+	assert.deepStrictEqual(rules(selfClosing.errors), ['delimiter-spacing']);
+	assert.match(selfClosing.errors[0].message, /<!-- wp:pattern \{\.\.\.\} \/-->/);
+});
+
 test('a comment inside a block is a warning that names the block', () => {
 	const src = '<!-- wp:group -->\n<div class="wp-block-group"><!-- note --></div>\n<!-- /wp:group -->\n';
 	const { errors, warnings } = checkPattern(src);
@@ -277,6 +296,12 @@ test('findReferences lists template parts and patterns by slug, with the line', 
 		{ line: 3, block: 'pattern', slug: 'demo/hero' },
 		{ line: 5, block: 'template-part', slug: 'footer', theme: 'parent' },
 		{ line: 7, block: 'pattern', slug: 'core/query-standard-posts' },
+	]);
+});
+
+test('findReferences still finds a reference whose attributes touch the block name', () => {
+	assert.deepStrictEqual(findReferences('<!-- wp:template-part{"slug":"header"} /-->'), [
+		{ line: 1, block: 'template-part', slug: 'header' },
 	]);
 });
 
